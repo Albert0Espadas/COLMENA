@@ -12,27 +12,27 @@ return new class extends Migration
     {
         Schema::create('suppliers', function (Blueprint $table) {
 
-            // IDENTIFICADOR DEL PROVEEDOR
+            // id del pronedor 
             $table->id();
 
-            // RELACION CON EL USUARIO
+            // R ususario 
             $table->foreignId('user_id')
                 ->unique()
                 ->constrained('users')
                 ->restrictOnDelete();
 
-            // INFORMACION DEL NEGOCIO
+            // info negocio 
             $table->string('business_name', 200);
             $table->string('phone', 20);
             $table->text('description')->nullable();
             $table->text('address');
             $table->string('logo_path')->nullable();
 
-            // ESTADO DEL PROVEEDOR
+            // estado probedor 
             $table->string('status', 20)
                 ->default('pending');
 
-            // CONTROL ADMINISTRATIVO
+            // control adm
             $table->foreignId('reviewed_by')
                 ->nullable()
                 ->constrained('users')
@@ -41,11 +41,11 @@ return new class extends Migration
             $table->timestamp('reviewed_at')->nullable();
             $table->text('rejection_reason')->nullable();
 
-            // FECHAS DE REGISTRO Y ACTUALIZACION
+            // actualias fecha y regirtroppp
             $table->timestamps();
         });
 
-        // ESTADOS PERMITIDOS
+        // permitidso 
         DB::statement("
             ALTER TABLE suppliers
             ADD CONSTRAINT suppliers_status_check

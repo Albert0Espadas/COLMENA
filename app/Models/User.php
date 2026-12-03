@@ -7,6 +7,8 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class User extends Authenticatable
 {
@@ -45,6 +47,44 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+    // ralacion perdil probedor 
+    public function supplier(): HasOne
+    {
+        return $this->hasOne(Supplier::class);
+    }
+
+        // relacion probedores revisados 
+    public function reviewedSuppliers(): HasMany
+    {
+        return $this->hasMany(Supplier::class, 'reviewed_by');
+    }
+
+    public function isAdmin(): bool 
+    {
+        return $this->role === 'admin';
+    }
+
+    public function isCustomer(): bool
+    {
+        return $this->role === 'customer';
+    }
+
+
+    
+    public function isSupplier(): bool 
+    {
+        return $this->role === 'supplier';    
+    }
+
+    public function participations(): HasMany
+    {
+        return $this->hasMany(participation::class);
+    }
+    
+    Public function offerReviews(): HasMany 
+    {
+        return $this->hasMany(OfferReview::class,'admin_id');
     }
 }
 
