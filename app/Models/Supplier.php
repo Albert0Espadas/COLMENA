@@ -25,12 +25,6 @@ class Supplier extends Model
             'reviewed_at' => 'datetime',
         ];
     }
-
-    public function suppplier(): HasOne
-    {
-        return $this->hasOne(Supllier::class);
-    }
-
     
     public function user(): BelongsTo
     {
@@ -45,7 +39,7 @@ class Supplier extends Model
 
     public function products(): HasMany
     {
-        return $this->hasMany(product::class);
+        return $this->hasMany(Product::class);
     }
 
         // relacion ofertas grupales 

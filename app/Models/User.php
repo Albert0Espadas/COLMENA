@@ -79,7 +79,7 @@ class User extends Authenticatable
 
     public function participations(): HasMany
     {
-        return $this->hasMany(participation::class);
+        return $this->hasMany(Participation::class);
     }
     
     Public function offerReviews(): HasMany 
