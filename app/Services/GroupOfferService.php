@@ -388,11 +388,20 @@ class GroupOfferService
     {
         return DB::transaction(function () use ($user, $offer) {
 
-            $supplier = $this->getApprovedSupplier($user);
+            // BLOQUEAR USUARIO Y VALIDAR PERMISOS
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $isAdmin = $user->isAdmin();
 
-            $offer = $this->getOwnedOffer($supplier, $offer);
+            if ($isAdmin) {
+                $offer = GroupOffer::query()
+                    ->lockForUpdate()
+                    ->findOrFail($offer->id);
+            } else {
+                $supplier = $this->getApprovedSupplier($user);
+                $offer = $this->getOwnedOffer($supplier, $offer);
+            }
 
-            // VERIFICAR SI YA ESTA CANCELADA
+            // EVITAR CANCELACIONES DUPLICADAS
             if ($offer->isCancelled()) {
                 return $offer;
             }
@@ -402,28 +411,41 @@ class GroupOfferService
                 'draft',
                 'pending_review',
                 'published',
+                'goal_reached',
             ], true)) {
                 throw ValidationException::withMessages([
                     'offer' => 'La oferta no se puede cancelar en su estado actual.',
                 ]);
             }
 
-            // VALIDAR QUE NO EXISTAN PARTICIPACIONES
-            if ($offer->participations()->exists()) {
+            // PROTEGER COMPRADORES
+            if (!$isAdmin && (
+                $offer->isGoalReached()
+                || $offer->participations()->whereIn('status', ['paid', 'confirmed'])->exists()
+                || $offer->participations()->whereHas('payment', function ($query) {
+                    $query->where('status', 'paid');
+                })->exists()
+            )) {
                 throw ValidationException::withMessages([
-                    'offer' => 'La oferta tiene participaciones que deben gestionarse antes de cancelar.',
+                    'offer' => 'Solo el administrador puede cancelar esta oferta.',
                 ]);
             }
 
-            // CANCELAR OFERTA
-            $offer->status = 'cancelled';
+            // BLOQUEAR PARTICIPACIONES
+            $participations = $offer->participations()
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
+            // CANCELAR OFERTA ANTES DE REEMBOLSAR
+            $offer->status = 'cancelled';
             $offer->save();
+
+            $this->settleParticipations($participations, 'offer_cancelled', $isAdmin);
 
             return $offer;
         });
     }
-            
 
     // EVALUAR META COLECTIVA
     public function evaluateGoal(GroupOffer $offer): GroupOffer
@@ -477,28 +499,108 @@ class GroupOfferService
                 return $offer;
             }
 
-            // PROTEGER PARTICIPACIONES EXISTENTES
-            if ($offer->participations()->exists()) {
-                throw ValidationException::withMessages([
-                    'offer' => 'Las participaciones deben gestionarse antes de cerrar la oferta.',
-                ]);
-            }
+            // EVALUAR RESULTADO ANTES DE MODIFICAR PARTICIPACIONES
+            $goalReached = $offer->hasReachedGoal();
 
-            // EVALUAR RESULTADO
-            if ($offer->hasReachedGoal()) {
-                $offer->status = 'completed';
-            } else {
+            if (!$goalReached) {
                 $offer->status = 'expired';
+                $offer->save();
             }
 
-            $offer->save();
+            // BLOQUEAR PARTICIPACIONES
+            $participations = $offer->participations()
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $this->settleParticipations(
+                $participations,
+                $goalReached ? null : 'goal_not_reached'
+            );
+
+            // COMPLETAR OFERTA EXITOSA
+            if ($goalReached) {
+                $offer->status = 'completed';
+                $offer->save();
+            }
 
             return $offer;
         });
     }
 
 
+    // GESTIONAR PARTICIPACIONES AL CERRAR O CANCELAR
+    private function settleParticipations(
+        \Illuminate\Database\Eloquent\Collection $participations,
+        ?string $refundReason,
+        bool $isAdmin = false
+    ): void
+    {
+        $isCancellation = $refundReason === 'offer_cancelled';
+        $refundService = new RefundService();
 
+        foreach ($participations as $participation) {
 
-    
+            // BLOQUEAR PAGO ASOCIADO
+            $payment = $participation->payment()
+                ->lockForUpdate()
+                ->first();
+
+            // GESTIONAR PARTICIPACION PAGADA
+            if ($participation->isPaid()) {
+                if (($isCancellation && !$isAdmin) || !$payment || !$payment->isPaid()) {
+                    throw ValidationException::withMessages([
+                        'payment' => $isCancellation
+                            ? 'No se puede reembolsar esta participacion.'
+                            : 'La participacion no tiene un pago exitoso.',
+                    ]);
+                }
+
+                if ($refundReason === null) {
+                    $participation->status = 'confirmed';
+                    $participation->save();
+                } else {
+                    $refund = $refundService->create($payment, $refundReason);
+                    $refundService->confirm($refund);
+                }
+
+                continue;
+            }
+
+            // CANCELAR PARTICIPACION PENDIENTE
+            if ($participation->isPendingPayment()) {
+                if ($payment) {
+                    if (!$payment->isPending() && !$payment->isFailed()) {
+                        throw ValidationException::withMessages([
+                            'payment' => $isCancellation
+                                ? 'El estado del pago no permite cancelar la oferta.'
+                                : 'El estado del pago no permite cerrar la oferta.',
+                        ]);
+                    }
+
+                    if ($payment->isPending()) {
+                        $payment->status = 'failed';
+                        $payment->paid_at = null;
+                        $payment->save();
+                    }
+                }
+
+                $participation->status = 'cancelled';
+                $participation->save();
+
+                continue;
+            }
+
+            // CONSERVAR PARTICIPACIONES CANCELADAS
+            if ($participation->isCancelled() && (!$payment || $payment->isFailed())) {
+                continue;
+            }
+
+            throw ValidationException::withMessages([
+                'participation' => $isCancellation
+                    ? 'La participacion tiene un estado inesperado para la cancelacion.'
+                    : 'La participacion tiene un estado inesperado para el cierre.',
+            ]);
+        }
+    }
 }

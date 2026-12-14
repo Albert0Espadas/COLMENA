@@ -4,20 +4,23 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\Supplier;
+use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class SupplierService
 {
-    public function register(User $user, array $data): Supplier
+    // REGISTRAR SOLICITUD
+    public function register(
+        User $user,
+        array $data
+    ): Supplier
     {
         return DB::transaction(function () use ($user, $data) {
 
-            $user = User::query()
-                ->lockForUpdate()
-                ->findOrFail($user->id);
+            $user = $this->lockUser($user->id);
 
-            // VALIDAR EL ROL DEL USUARIO
+            // VALIDAR ROL DEL USUARIO
             if (!$user->isCustomer()) {
                 throw ValidationException::withMessages([
                     'user' => 'Solo los clientes pueden solicitar ser proveedores.',
@@ -31,7 +34,7 @@ class SupplierService
                 ]);
             }
 
-            // REGISTRAR LA SOLICITUD
+            // REGISTRAR SOLICITUD
             $supplier = $user->supplier()->make($data);
 
             $supplier->status = 'pending';
@@ -42,42 +45,26 @@ class SupplierService
         });
     }
 
-        public function approve(User $admin, Supplier $supplier): Supplier
+
+    // APROBAR PROVEEDOR
+    public function approve(
+        User $admin,
+        Supplier $supplier
+    ): Supplier
     {
         return DB::transaction(function () use ($admin, $supplier) {
 
-            // VALIDAR PERMISOS ADMINISTRATIVOS
-            if (!$admin->refresh()->isAdmin()) {
-                throw ValidationException::withMessages([
-                    'admin' => 'No tienes permisos para aprobar proveedores.',
-                ]);
-            }
+            $admin = $this->validateAdmin(
+                $admin,
+                'No tienes permisos para aprobar proveedores.'
+            );
 
-            // BLOQUEAR EL REGISTRO DEL USUARIO
-            $user = User::query()
-                ->lockForUpdate()
-                ->findOrFail($supplier->user_id);
+            [$user, $supplier] =
+                $this->lockSupplierContext($supplier);
 
-            // BLOQUEAR LA SOLICITUD DEL PROVEEDOR
-            $supplier = Supplier::query()
-                ->lockForUpdate()
-                ->findOrFail($supplier->id);
+            $this->validatePendingSupplier($user, $supplier);
 
-            // VALIDAR EL ESTADO DE LA SOLICITUD
-            if (!$supplier->isPending()) {
-                throw ValidationException::withMessages([
-                    'supplier' => 'La solicitud no está pendiente.',
-                ]);
-            }
-
-            // VALIDAR EL ROL DEL USUARIO
-            if (!$user->isCustomer()) {
-                throw ValidationException::withMessages([
-                    'user' => 'El usuario debe tener el rol customer.',
-                ]);
-            }
-
-            // APROBAR LA SOLICITUD
+            // APROBAR SOLICITUD
             $supplier->status = 'approved';
             $supplier->reviewed_by = $admin->id;
             $supplier->reviewed_at = now();
@@ -85,7 +72,7 @@ class SupplierService
 
             $supplier->save();
 
-            // ACTUALIZAR EL ROL DEL USUARIO
+            // ACTUALIZAR ROL DEL USUARIO
             $user->role = 'supplier';
 
             $user->save();
@@ -95,7 +82,8 @@ class SupplierService
     }
 
 
-        public function reject(
+    // RECHAZAR PROVEEDOR
+    public function reject(
         User $admin,
         Supplier $supplier,
         string $reason
@@ -103,14 +91,12 @@ class SupplierService
     {
         return DB::transaction(function () use ($admin, $supplier, $reason) {
 
-            // VALIDAR PERMISOS ADMINISTRATIVOS
-            if (!$admin->refresh()->isAdmin()) {
-                throw ValidationException::withMessages([
-                    'admin' => 'No tienes permisos para rechazar proveedores.',
-                ]);
-            }
+            $admin = $this->validateAdmin(
+                $admin,
+                'No tienes permisos para rechazar proveedores.'
+            );
 
-            // VALIDAR EL MOTIVO DEL RECHAZO
+            // VALIDAR MOTIVO
             $reason = trim($reason);
 
             if ($reason === '') {
@@ -119,31 +105,12 @@ class SupplierService
                 ]);
             }
 
-            // BLOQUEAR EL REGISTRO DEL USUARIO
-            $user = User::query()
-                ->lockForUpdate()
-                ->findOrFail($supplier->user_id);
+            [$user, $supplier] =
+                $this->lockSupplierContext($supplier);
 
-            // BLOQUEAR LA SOLICITUD DEL PROVEEDOR
-            $supplier = Supplier::query()
-                ->lockForUpdate()
-                ->findOrFail($supplier->id);
+            $this->validatePendingSupplier($user, $supplier);
 
-            // VALIDAR EL ESTADO DE LA SOLICITUD
-            if (!$supplier->isPending()) {
-                throw ValidationException::withMessages([
-                    'supplier' => 'La solicitud no esta pendiente.',
-                ]);
-            }
-
-            // VALIDAR EL ROL DEL USUARIO
-            if (!$user->isCustomer()) {
-                throw ValidationException::withMessages([
-                    'user' => 'El usuario debe tener el rol customer.',
-                ]);
-            }
-
-            // RECHAZAR LA SOLICITUD
+            // RECHAZAR SOLICITUD
             $supplier->status = 'rejected';
             $supplier->reviewed_by = $admin->id;
             $supplier->reviewed_at = now();
@@ -156,47 +123,48 @@ class SupplierService
     }
 
 
-    public function update(User $user, Product $product, array $data): Product
+    // ACTUALIZAR PRODUCTO
+    public function update(
+        User $user,
+        Product $product,
+        array $data
+    ): Product
     {
         return DB::transaction(function () use ($user, $product, $data) {
 
-            // BLOQUEAR EL REGISTRO DEL USUARIO
-            $user = User::query()
-                ->lockForUpdate()
-                ->findOrFail($user->id);
+            $user = $this->lockUser($user->id);
 
-            // VALIDAR EL ROL DEL USUARIO
+            // VALIDAR ROL
             if (!$user->isSupplier()) {
                 throw ValidationException::withMessages([
                     'user' => 'Solo los proveedores pueden actualizar productos.',
                 ]);
             }
 
-            // OBTENER EL PERFIL DEL PROVEEDOR
+            // BLOQUEAR PROVEEDOR
             $supplier = $user->supplier()
                 ->lockForUpdate()
                 ->first();
 
-            // VALIDAR QUE EL PROVEEDOR ESTE APROBADO
             if (!$supplier || !$supplier->isApproved()) {
                 throw ValidationException::withMessages([
                     'supplier' => 'El proveedor debe estar aprobado.',
                 ]);
             }
 
-            // BLOQUEAR EL REGISTRO DEL PRODUCTO
+            // BLOQUEAR PRODUCTO
             $product = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($product->id);
 
-            // VALIDAR LA PROPIEDAD DEL PRODUCTO
+            // VALIDAR PROPIEDAD
             if ($product->supplier_id !== $supplier->id) {
                 throw ValidationException::withMessages([
                     'product' => 'Este producto no pertenece a tu negocio.',
                 ]);
             }
 
-            // VALIDAR EL PRECIO SI SE MODIFICA
+            // VALIDAR PRECIO
             if (array_key_exists('base_price', $data)) {
 
                 $price = (string) $data['base_price'];
@@ -213,12 +181,82 @@ class SupplierService
                 $data['base_price'] = $price;
             }
 
-            // ACTUALIZAR LA INFORMACION DEL PRODUCTO
+            // ACTUALIZAR PRODUCTO
             $product->fill($data);
 
             $product->save();
 
             return $product;
         });
+    }
+
+
+    // BLOQUEAR USUARIO
+    private function lockUser(int $userId): User
+    {
+        return User::query()
+            ->lockForUpdate()
+            ->findOrFail($userId);
+    }
+
+
+    // VALIDAR ADMINISTRADOR
+    private function validateAdmin(
+        User $admin,
+        string $message
+    ): User
+    {
+        $admin = User::findOrFail($admin->id);
+
+        if (!$admin->isAdmin()) {
+            throw ValidationException::withMessages([
+                'admin' => $message,
+            ]);
+        }
+
+        return $admin;
+    }
+
+
+    // BLOQUEAR USUARIO Y PROVEEDOR
+    private function lockSupplierContext(
+        Supplier $supplier
+    ): array
+    {
+        $currentSupplier = Supplier::findOrFail(
+            $supplier->id
+        );
+
+        // BLOQUEAR USUARIO
+        $user = $this->lockUser(
+            $currentSupplier->user_id
+        );
+
+        // BLOQUEAR PROVEEDOR
+        $supplier = $user->supplier()
+            ->lockForUpdate()
+            ->findOrFail($currentSupplier->id);
+
+        return [$user, $supplier];
+    }
+
+
+    // VALIDAR SOLICITUD PENDIENTE
+    private function validatePendingSupplier(
+        User $user,
+        Supplier $supplier
+    ): void
+    {
+        if (!$supplier->isPending()) {
+            throw ValidationException::withMessages([
+                'supplier' => 'La solicitud no esta pendiente.',
+            ]);
+        }
+
+        if (!$user->isCustomer()) {
+            throw ValidationException::withMessages([
+                'user' => 'El usuario debe tener el rol customer.',
+            ]);
+        }
     }
 }

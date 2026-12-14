@@ -11,13 +11,18 @@ use Illuminate\Validation\ValidationException;
 class ProductService
 {
     // CREAR PRODUCTO
-    public function create(User $user, array $data): Product
+    public function create(
+        User $user,
+        array $data
+    ): Product
     {
         return DB::transaction(function () use ($user, $data) {
 
             $supplier = $this->getApprovedSupplier($user);
 
-            $price = $this->validatePrice($data['base_price'] ?? null);
+            $price = $this->validatePrice(
+                $data['base_price'] ?? null
+            );
 
             $product = $supplier->products()->make($data);
 
@@ -31,15 +36,19 @@ class ProductService
         });
     }
 
+
     // ACTUALIZAR PRODUCTO
-    public function update(User $user, Product $product, array $data): Product
+    public function update(
+        User $user,
+        Product $product,
+        array $data
+    ): Product
     {
         return DB::transaction(function () use ($user, $product, $data) {
 
-            $supplier = $this->getApprovedSupplier($user);
+            $product = $this->lockOwnedProduct($user, $product);
 
-            $product = $this->getOwnedProduct($supplier, $product);
-
+            // VALIDAR PRECIO
             if (array_key_exists('base_price', $data)) {
                 $data['base_price'] = $this->validatePrice(
                     $data['base_price']
@@ -54,15 +63,18 @@ class ProductService
         });
     }
 
+
     // ACTIVAR PRODUCTO
-    public function activate(User $user, Product $product): Product
+    public function activate(
+        User $user,
+        Product $product
+    ): Product
     {
         return DB::transaction(function () use ($user, $product) {
 
-            $supplier = $this->getApprovedSupplier($user);
+            $product = $this->lockOwnedProduct($user, $product);
 
-            $product = $this->getOwnedProduct($supplier, $product);
-
+            // EVITAR ACTIVACIONES DUPLICADAS
             if ($product->isActive()) {
                 return $product;
             }
@@ -75,33 +87,23 @@ class ProductService
         });
     }
 
+
     // DESACTIVAR PRODUCTO
-    public function deactivate(User $user, Product $product): Product
+    public function deactivate(
+        User $user,
+        Product $product
+    ): Product
     {
         return DB::transaction(function () use ($user, $product) {
 
-            $supplier = $this->getApprovedSupplier($user);
+            $product = $this->lockOwnedProduct($user, $product);
 
-            $product = $this->getOwnedProduct($supplier, $product);
-
+            // EVITAR DESACTIVACIONES DUPLICADAS
             if (!$product->isActive()) {
                 return $product;
             }
 
-            // VERIFICAR OFERTAS EN PROCESO
-            $hasActiveOffers = $product->groupOffers()
-                ->whereIn('status', [
-                    'pending_review',
-                    'published',
-                    'goal_reached',
-                ])
-                ->exists();
-
-            if ($hasActiveOffers) {
-                throw ValidationException::withMessages([
-                    'product' => 'No puedes desactivar un producto con ofertas en proceso.',
-                ]);
-            }
+            $this->validateDeactivation($product);
 
             $product->is_active = false;
 
@@ -111,7 +113,8 @@ class ProductService
         });
     }
 
-    // OBTENER Y VALIDAR PROVEEDOR APROBADO
+
+    // OBTENER PROVEEDOR APROBADO
     private function getApprovedSupplier(User $user): Supplier
     {
         $user = User::query()
@@ -137,16 +140,20 @@ class ProductService
         return $supplier;
     }
 
-    // OBTENER Y VALIDAR PROPIEDAD DEL PRODUCTO
-    private function getOwnedProduct(
-        Supplier $supplier,
+
+    // BLOQUEAR Y VALIDAR PRODUCTO
+    private function lockOwnedProduct(
+        User $user,
         Product $product
     ): Product
     {
+        $supplier = $this->getApprovedSupplier($user);
+
         $product = Product::query()
             ->lockForUpdate()
             ->findOrFail($product->id);
 
+        // VALIDAR PROPIEDAD
         if ($product->supplier_id !== $supplier->id) {
             throw ValidationException::withMessages([
                 'product' => 'Este producto no pertenece a tu negocio.',
@@ -156,7 +163,8 @@ class ProductService
         return $product;
     }
 
-    // VALIDAR PRECIO DEL PRODUCTO
+
+    // VALIDAR PRECIO
     private function validatePrice(mixed $value): string
     {
         if (!is_string($value) && !is_int($value)) {
@@ -177,5 +185,24 @@ class ProductService
         }
 
         return $price;
+    }
+
+
+    // VALIDAR DESACTIVACION
+    private function validateDeactivation(Product $product): void
+    {
+        $hasActiveOffers = $product->groupOffers()
+            ->whereIn('status', [
+                'pending_review',
+                'published',
+                'goal_reached',
+            ])
+            ->exists();
+
+        if ($hasActiveOffers) {
+            throw ValidationException::withMessages([
+                'product' => 'No puedes desactivar un producto con ofertas en proceso.',
+            ]);
+        }
     }
 }

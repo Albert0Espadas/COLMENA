@@ -36,12 +36,7 @@ class ParticipationService
 
             $quantity = (int) $data['quantity'];
 
-            // VALIDAR UNIDADES DISPONIBLES
-            if ($quantity > $offer->availableQuantity()) {
-                throw ValidationException::withMessages([
-                    'quantity' => 'No hay suficientes unidades disponibles.',
-                ]);
-            }
+            $this->validateQuantity($offer, $quantity);
 
             // CREAR PARTICIPACION
             $participation = $offer->participations()->make([
@@ -52,18 +47,48 @@ class ParticipationService
             $participation->unit_price = $offer->unit_price;
             $participation->status = 'pending_payment';
 
-            // VALIDAR LIMITE MONETARIO DEL PAGO
-            if (
-                bccomp(
-                    $participation->totalAmount(),
-                    '9999999999.99',
-                    2
-                ) > 0
-            ) {
+            // VALIDAR IMPORTE
+            $this->validateAmount($participation);
+
+            $participation->save();
+
+            return $participation;
+        });
+    }
+
+
+    // CANCELAR PARTICIPACION
+    public function cancel(
+        User $user,
+        Participation $participation
+    ): Participation
+    {
+        return DB::transaction(function () use ($user, $participation) {
+
+            $user = $this->getCustomer($user);
+
+            $participation = $this->lockOwnedParticipation(
+                $user,
+                $participation
+            );
+
+            // EVITAR CANCELACIONES DUPLICADAS
+            if ($participation->isCancelled()) {
+                return $participation;
+            }
+
+            // VALIDAR ESTADO
+            if (!$participation->isPendingPayment()) {
                 throw ValidationException::withMessages([
-                    'quantity' => 'El importe total supera el limite permitido.',
+                    'participation' => 'Solo puedes cancelar participaciones pendientes de pago.',
                 ]);
             }
+
+            // GESTIONAR PAGO ASOCIADO
+            $this->cancelPendingPayment($participation);
+
+            // CANCELAR PARTICIPACION
+            $participation->status = 'cancelled';
 
             $participation->save();
 
@@ -89,14 +114,21 @@ class ParticipationService
     }
 
 
+    // BLOQUEAR OFERTA
+    private function lockOffer(GroupOffer $offer): GroupOffer
+    {
+        return GroupOffer::query()
+            ->lockForUpdate()
+            ->findOrFail($offer->id);
+    }
+
+
     // OBTENER OFERTA DISPONIBLE
     private function getAvailableOffer(
         GroupOffer $offer
     ): GroupOffer
     {
-        $offer = GroupOffer::query()
-            ->lockForUpdate()
-            ->findOrFail($offer->id);
+        $offer = $this->lockOffer($offer);
 
         // VALIDAR ESTADO
         if (!$offer->isPublished() && !$offer->isGoalReached()) {
@@ -123,64 +155,97 @@ class ParticipationService
     }
 
 
-        // CANCELAR PARTICIPACION
-    public function cancel(
+    // BLOQUEAR Y VALIDAR PARTICIPACION
+    private function lockOwnedParticipation(
         User $user,
         Participation $participation
     ): Participation
     {
-        return DB::transaction(function () use ($user, $participation) {
+        $currentParticipation = Participation::findOrFail(
+            $participation->id
+        );
 
-            $user = $this->getCustomer($user);
+        // BLOQUEAR OFERTA
+        $offer = $this->lockOffer(
+            $currentParticipation->offer
+        );
 
-            // OBTENER PARTICIPACION ACTUAL
-            $currentParticipation = Participation::findOrFail(
-                $participation->id
-            );
+        // BLOQUEAR PARTICIPACION
+        $participation = $offer->participations()
+            ->lockForUpdate()
+            ->findOrFail($currentParticipation->id);
 
-            // BLOQUEAR OFERTA
-            $offer = GroupOffer::query()
-                ->lockForUpdate()
-                ->findOrFail($currentParticipation->offer_id);
+        // VALIDAR PROPIEDAD
+        if ($participation->user_id !== $user->id) {
+            throw ValidationException::withMessages([
+                'participation' => 'Esta participacion no te pertenece.',
+            ]);
+        }
 
-            // BLOQUEAR PARTICIPACION
-            $participation = $offer->participations()
-                ->lockForUpdate()
-                ->findOrFail($currentParticipation->id);
+        return $participation;
+    }
 
-            // VALIDAR PROPIEDAD
-            if ($participation->user_id !== $user->id) {
-                throw ValidationException::withMessages([
-                    'participation' => 'Esta participacion no te pertenece.',
-                ]);
-            }
 
-            // VERIFICAR SI YA ESTA CANCELADA
-            if ($participation->isCancelled()) {
-                return $participation;
-            }
+    // VALIDAR UNIDADES DISPONIBLES
+    private function validateQuantity(
+        GroupOffer $offer,
+        int $quantity
+    ): void
+    {
+        if ($quantity > $offer->availableQuantity()) {
+            throw ValidationException::withMessages([
+                'quantity' => 'No hay suficientes unidades disponibles.',
+            ]);
+        }
+    }
 
-            // VALIDAR ESTADO
-            if (!$participation->isPendingPayment()) {
-                throw ValidationException::withMessages([
-                    'participation' => 'Solo puedes cancelar participaciones pendientes de pago.',
-                ]);
-            }
 
-            // VERIFICAR PAGO ASOCIADO
-            if ($participation->payment()->exists()) {
-                throw ValidationException::withMessages([
-                    'payment' => 'El pago asociado debe gestionarse antes de cancelar.',
-                ]);
-            }
+    // VALIDAR LIMITE MONETARIO
+    private function validateAmount(
+        Participation $participation
+    ): void
+    {
+        if (
+            bccomp(
+                $participation->totalAmount(),
+                '9999999999.99',
+                2
+            ) > 0
+        ) {
+            throw ValidationException::withMessages([
+                'quantity' => 'El importe total supera el limite permitido.',
+            ]);
+        }
+    }
 
-            // CANCELAR PARTICIPACION
-            $participation->status = 'cancelled';
 
-            $participation->save();
+    // CANCELAR PAGO PENDIENTE
+    private function cancelPendingPayment(
+        Participation $participation
+    ): void
+    {
+        $payment = $participation->payment()
+            ->lockForUpdate()
+            ->first();
 
-            return $participation;
-        });
+        if (!$payment) {
+            return;
+        }
+
+        // VALIDAR ESTADO DEL PAGO
+        if (!$payment->isPending() && !$payment->isFailed()) {
+            throw ValidationException::withMessages([
+                'payment' => 'El pago asociado no permite cancelar la participacion.',
+            ]);
+        }
+
+        // FINALIZAR PAGO PENDIENTE
+        if ($payment->isPending()) {
+
+            $payment->status = 'failed';
+            $payment->paid_at = null;
+
+            $payment->save();
+        }
     }
 }
-
