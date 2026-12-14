@@ -1,9 +1,8 @@
 <?php
 
 namespace App\Services;
-
-use App\Models\User;
 use App\Models\Product;
+use App\Models\User;
 use App\Models\Supplier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -37,7 +36,6 @@ class ProductService
     }
 
 
-    // ACTUALIZAR PRODUCTO
     public function update(
         User $user,
         Product $product,

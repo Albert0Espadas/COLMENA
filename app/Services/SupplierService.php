@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\Supplier;
-use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -119,74 +118,6 @@ class SupplierService
             $supplier->save();
 
             return $supplier;
-        });
-    }
-
-
-    // ACTUALIZAR PRODUCTO
-    public function update(
-        User $user,
-        Product $product,
-        array $data
-    ): Product
-    {
-        return DB::transaction(function () use ($user, $product, $data) {
-
-            $user = $this->lockUser($user->id);
-
-            // VALIDAR ROL
-            if (!$user->isSupplier()) {
-                throw ValidationException::withMessages([
-                    'user' => 'Solo los proveedores pueden actualizar productos.',
-                ]);
-            }
-
-            // BLOQUEAR PROVEEDOR
-            $supplier = $user->supplier()
-                ->lockForUpdate()
-                ->first();
-
-            if (!$supplier || !$supplier->isApproved()) {
-                throw ValidationException::withMessages([
-                    'supplier' => 'El proveedor debe estar aprobado.',
-                ]);
-            }
-
-            // BLOQUEAR PRODUCTO
-            $product = Product::query()
-                ->lockForUpdate()
-                ->findOrFail($product->id);
-
-            // VALIDAR PROPIEDAD
-            if ($product->supplier_id !== $supplier->id) {
-                throw ValidationException::withMessages([
-                    'product' => 'Este producto no pertenece a tu negocio.',
-                ]);
-            }
-
-            // VALIDAR PRECIO
-            if (array_key_exists('base_price', $data)) {
-
-                $price = (string) $data['base_price'];
-
-                if (
-                    !preg_match('/^\d{1,10}(\.\d{1,2})?$/D', $price)
-                    || bccomp($price, '0.00', 2) <= 0
-                ) {
-                    throw ValidationException::withMessages([
-                        'base_price' => 'El precio debe ser valido y mayor a cero.',
-                    ]);
-                }
-
-                $data['base_price'] = $price;
-            }
-
-            // ACTUALIZAR PRODUCTO
-            $product->fill($data);
-
-            $product->save();
-
-            return $product;
         });
     }
 
