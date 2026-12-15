@@ -25,7 +25,7 @@ import { Head, Link } from '@inertiajs/vue3';
                     </h1>
 
                     <p class="mt-2 text-gray-500">
-                        Panel de COLMENA
+                        Compramos juntos, ahorramos más.
                     </p>
 
                 </div>
@@ -54,8 +54,22 @@ import { Head, Link } from '@inertiajs/vue3';
                         </Link>
 
                         <Link
-                            :href="route('supplier.index')"
+                            :href="route('participations.index')"
                             class="rounded-lg bg-gray-900 px-5 py-3 font-bold text-white"
+                        >
+                            Mis compras
+                        </Link>
+
+                        <Link
+                            :href="route('refunds.index')"
+                            class="rounded-lg bg-gray-900 px-5 py-3 font-bold text-white"
+                        >
+                            Mis reembolsos
+                        </Link>
+
+                        <Link
+                            :href="route('supplier.index')"
+                            class="rounded-lg border px-5 py-3 font-bold"
                         >
                             Solicitud de proveedor
                         </Link>
@@ -105,6 +119,20 @@ import { Head, Link } from '@inertiajs/vue3';
                             class="rounded-lg border px-5 py-3 font-bold"
                         >
                             Ver catálogo
+                        </Link>
+
+                        <Link
+                            :href="route('participations.index')"
+                            class="rounded-lg border px-5 py-3 font-bold"
+                        >
+                            Historial de compras
+                        </Link>
+
+                        <Link
+                            :href="route('refunds.index')"
+                            class="rounded-lg border px-5 py-3 font-bold"
+                        >
+                            Mis reembolsos
                         </Link>
 
                     </div>

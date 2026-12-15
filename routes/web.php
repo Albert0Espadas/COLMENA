@@ -8,6 +8,9 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\GroupOfferController;
 use App\Http\Controllers\AdminGroupOfferController;
 use App\Http\Controllers\CatalogController;
+use App\Http\Controllers\ParticipationController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\RefundController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -22,6 +25,7 @@ Route::get('/', function () {
     ]);
 });
 
+
 // CATALOGO PUBLICO
 Route::prefix('catalog')->name('catalog.')->group(function () {
 
@@ -32,10 +36,12 @@ Route::prefix('catalog')->name('catalog.')->group(function () {
         ->name('show');
 });
 
+
 // DASHBOARD
 Route::get('/dashboard', function () {
     return Inertia::render('Dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
+
 
 // RUTAS PROTEGIDAS
 Route::middleware('auth')->group(function () {
@@ -114,6 +120,51 @@ Route::middleware('auth')->group(function () {
 
         Route::patch('/{offer}/cancel', [GroupOfferController::class, 'cancel'])
             ->name('cancel');
+    });
+
+
+    // PARTICIPACIONES
+    Route::prefix('participations')->name('participations.')->group(function () {
+
+        Route::get('/', [ParticipationController::class, 'index'])
+            ->name('index');
+
+        Route::post('/offer/{offer}', [ParticipationController::class, 'store'])
+            ->name('store');
+
+        Route::get('/{participation}', [ParticipationController::class, 'show'])
+            ->name('show');
+
+        Route::patch('/{participation}/cancel', [ParticipationController::class, 'cancel'])
+            ->name('cancel');
+    });
+
+
+    // PAGOS SIMULADOS
+    Route::prefix('payments')->name('payments.')->group(function () {
+
+        Route::post('/participation/{participation}', [PaymentController::class, 'store'])
+            ->name('store');
+
+        Route::get('/{payment}', [PaymentController::class, 'show'])
+            ->name('show');
+
+        Route::patch('/{payment}/confirm', [PaymentController::class, 'confirm'])
+            ->name('confirm');
+
+        Route::patch('/{payment}/fail', [PaymentController::class, 'fail'])
+            ->name('fail');
+    });
+
+
+    // REEMBOLSOS
+    Route::prefix('refunds')->name('refunds.')->group(function () {
+
+        Route::get('/', [RefundController::class, 'index'])
+            ->name('index');
+
+        Route::get('/{refund}', [RefundController::class, 'show'])
+            ->name('show');
     });
 
 
