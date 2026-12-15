@@ -1,10 +1,18 @@
+
 <?php
 
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SupplierController;
+use App\Http\Controllers\AdminSupplierController;
+use App\Http\Controllers\ProductController;
+use App\Http\Controllers\GroupOfferController;
+use App\Http\Controllers\AdminGroupOfferController;
+use App\Http\Controllers\CatalogController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
+// PAGINA PRINCIPAL
 Route::get('/', function () {
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
@@ -14,14 +22,134 @@ Route::get('/', function () {
     ]);
 });
 
+// CATALOGO PUBLICO
+Route::prefix('catalog')->name('catalog.')->group(function () {
+
+    Route::get('/', [CatalogController::class, 'index'])
+        ->name('index');
+
+    Route::get('/{offer}', [CatalogController::class, 'show'])
+        ->name('show');
+});
+
+// DASHBOARD
 Route::get('/dashboard', function () {
     return Inertia::render('Dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
+// RUTAS PROTEGIDAS
 Route::middleware('auth')->group(function () {
-    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    // PERFIL
+    Route::get('/profile', [ProfileController::class, 'edit'])
+        ->name('profile.edit');
+
+    Route::patch('/profile', [ProfileController::class, 'update'])
+        ->name('profile.update');
+
+    Route::delete('/profile', [ProfileController::class, 'destroy'])
+        ->name('profile.destroy');
+
+
+    // PROVEEDORES
+    Route::prefix('supplier')->name('supplier.')->group(function () {
+
+        Route::get('/', [SupplierController::class, 'index'])
+            ->name('index');
+
+        Route::post('/', [SupplierController::class, 'store'])
+            ->name('store');
+    });
+
+
+    // PRODUCTOS
+    Route::prefix('products')->name('products.')->group(function () {
+
+        Route::get('/', [ProductController::class, 'index'])
+            ->name('index');
+
+        Route::get('/create', [ProductController::class, 'create'])
+            ->name('create');
+
+        Route::post('/', [ProductController::class, 'store'])
+            ->name('store');
+
+        Route::get('/{product}/edit', [ProductController::class, 'edit'])
+            ->name('edit');
+
+        Route::patch('/{product}', [ProductController::class, 'update'])
+            ->name('update');
+
+        Route::patch('/{product}/activate', [ProductController::class, 'activate'])
+            ->name('activate');
+
+        Route::patch('/{product}/deactivate', [ProductController::class, 'deactivate'])
+            ->name('deactivate');
+    });
+
+
+    // OFERTAS DEL PROVEEDOR
+    Route::prefix('offers')->name('offers.')->group(function () {
+
+        Route::get('/', [GroupOfferController::class, 'index'])
+            ->name('index');
+
+        Route::get('/create', [GroupOfferController::class, 'create'])
+            ->name('create');
+
+        Route::post('/', [GroupOfferController::class, 'store'])
+            ->name('store');
+
+        Route::get('/{offer}', [GroupOfferController::class, 'show'])
+            ->name('show');
+
+        Route::get('/{offer}/edit', [GroupOfferController::class, 'edit'])
+            ->name('edit');
+
+        Route::patch('/{offer}', [GroupOfferController::class, 'update'])
+            ->name('update');
+
+        Route::patch('/{offer}/submit', [GroupOfferController::class, 'submit'])
+            ->name('submit');
+
+        Route::patch('/{offer}/cancel', [GroupOfferController::class, 'cancel'])
+            ->name('cancel');
+    });
+
+
+    // ADMINISTRADOR
+    Route::prefix('admin')->name('admin.')->group(function () {
+
+        // ADMINISTRAR PROVEEDORES
+        Route::get('/suppliers', [AdminSupplierController::class, 'index'])
+            ->name('suppliers.index');
+
+        Route::get('/suppliers/{supplier}', [AdminSupplierController::class, 'show'])
+            ->name('suppliers.show');
+
+        Route::patch('/suppliers/{supplier}/approve', [AdminSupplierController::class, 'approve'])
+            ->name('suppliers.approve');
+
+        Route::patch('/suppliers/{supplier}/reject', [AdminSupplierController::class, 'reject'])
+            ->name('suppliers.reject');
+
+
+        // ADMINISTRAR OFERTAS
+        Route::get('/offers', [AdminGroupOfferController::class, 'index'])
+            ->name('offers.index');
+
+        Route::get('/offers/{offer}', [AdminGroupOfferController::class, 'show'])
+            ->name('offers.show');
+
+        Route::patch('/offers/{offer}/approve', [AdminGroupOfferController::class, 'approve'])
+            ->name('offers.approve');
+
+        Route::patch('/offers/{offer}/reject', [AdminGroupOfferController::class, 'reject'])
+            ->name('offers.reject');
+
+        Route::patch('/offers/{offer}/cancel', [AdminGroupOfferController::class, 'cancel'])
+            ->name('offers.cancel');
+    });
 });
 
 require __DIR__.'/auth.php';
